@@ -194,6 +194,8 @@ class Host:
 
         ##############################################################################
         # Baichuan protocol (port 9000)
+        # Shared by the main session and dedicated clip sessions for this recorder.
+        self.event_clip_errors_400 = {"pullpoint": 0, "logout": 0, "download": 0}
         self.baichuan = Baichuan(host=host, username=username, password=password, port=bc_port, connection_type=bc_connection, http_api=self)
         self.baichuan_only: bool = bc_only
 
@@ -7020,6 +7022,8 @@ class Host:
                 response_text,
             )
 
+            if response.status == 400 and mutex is self._long_poll_mutex:
+                self.event_clip_errors_400["pullpoint"] += 1
             if response.status != 200:
                 if response.status == 400 and "SOAP-ENV:Fault" in response_text and self.api_version("onvif") <= 1:
                     raise NotSupportedError(
@@ -7032,6 +7036,10 @@ class Host:
 
             return response_text
 
+        except aiohttp.ClientResponseError as err:
+            if err.status == 400 and mutex is self._long_poll_mutex:
+                self.event_clip_errors_400["pullpoint"] += 1
+            raise
         except (aiohttp.ClientConnectorError, aiohttp.ClientOSError, aiohttp.ServerConnectionError) as err:
             raise ReolinkConnectionError(f"Host {self._host}:{self._port}: connection error: {str(err)}.") from err
         except asyncio.TimeoutError as err:

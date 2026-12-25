@@ -408,6 +408,8 @@ class Baichuan:
         try:
             data, len_header, rec_payload = await self._connection.send(header + enc_body_bytes, cmd_id, full_mess_id, channel, log_mess)
         except ApiError as err:
+            if err.rspCode == 400 and cmd_id in (2, 143, 144):
+                self.http_api.event_clip_errors_400["logout" if cmd_id == 2 else "download"] += 1
             if retry <= 0 or err.rspCode != 400 or cmd_id == 2:
                 raise err
             _LOGGER.debug("%s, trying again in 1.5 s", str(err))
