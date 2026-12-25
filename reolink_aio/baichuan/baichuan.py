@@ -167,6 +167,7 @@ class Baichuan:
         self._login_mutex = asyncio.Lock()
         self._loop = asyncio.get_event_loop()
         self._logged_in: bool = False
+        self._legacy_logout = False
         self._login_sucess: bool = False
         self._last_login: float = 0
         self._first_login: bool = True
@@ -569,6 +570,8 @@ class Baichuan:
         """Figure out the encryption method and decrypt the message"""
         rec_enc_offset = int.from_bytes(data[12:13], byteorder="little")  # enc_offset = ch_id
         rec_enc_type = data[16:18].hex()
+        if cmd_id == 1 and len_header == 20:
+            self._legacy_logout = rec_enc_type == "01dd"
         enc_body = data[len_header::]
         header = data[0:len_header]
 
@@ -727,6 +730,7 @@ class Baichuan:
             return
 
         self._logged_in = False
+        self._legacy_logout = False
         if self._webhook_subscribed or self.http_api.is_battery:
             return
 
@@ -1961,7 +1965,9 @@ class Baichuan:
                 _LOGGER.warning("Baichuan host %s: timeout of 5 sec waiting for cmd_id %s, continuing with logout", self._host, waiting_cmd_ids)
 
             try:
-                await self.send(cmd_id=2, body=xmls.LOGOUT_XML)
+                # Legacy NVRs expect logout in the command mode advertised at login.
+                mode = EncType.BC if self.http_api.is_nvr and self.http_api.firmware_v2 and self._legacy_logout else EncType.AES
+                await self.send(cmd_id=2, body=xmls.LOGOUT_XML, enc_type=mode)
             except (ReolinkConnectionError, ReolinkTimeoutSendACK):
                 _LOGGER.debug("Baichuan host %s: connection closed before logout confirmation", self._host)
             except ReolinkError as err:
@@ -1976,6 +1982,7 @@ class Baichuan:
             self._events_active = False
 
         self._logged_in = False
+        self._legacy_logout = False
         self._last_login = 0  # rest to allow direct new login
         self._nonce = None
         self._aes_key = None
